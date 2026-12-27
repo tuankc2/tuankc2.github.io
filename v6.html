@@ -31,11 +31,11 @@
 <section id="schedule" class="page" hidden>
 <div class="intro"><div><h1>Thời khóa biểu &amp; phân công</h1><p>Chọn môn, chọn lớp ở từng tiết. Hệ thống tự tính phân công và số tiết mỗi tuần.</p></div><button id="gridReload" class="btn outline">Tải lại</button></div>
 <div class="panel"><h2>Thời khóa biểu</h2><div class="body">
-<div class="fields"><label>Môn học<input id="gridSubject" list="gridSubjects" value="Tiếng Anh" maxlength="80"><datalist id="gridSubjects"></datalist></label><label>Giáo viên<input id="gridTeacher" readonly></label></div>
+<div class="fields"><label>Môn học<input id="gridSubject" list="gridSubjects" value="Tiếng Anh" maxlength="80"><datalist id="gridSubjects"></datalist></label><label>Chọn giáo viên<select id="gridTeacher"><option value="">Tài khoản của tôi</option></select><small id="gridTeacherHelp" class="muted"></small></label></div>
 <div class="gridRoster"><h3>Danh mục khối &amp; lớp</h3><p class="muted">Nhập tên các lớp theo đúng khối, cách nhau bằng dấu phẩy. Lớp chưa có tiết vẫn được lưu trong danh mục.</p><div class="gridRosterFields"><label>Khối 3<input id="gridGrade3" placeholder="Ví dụ: 3A, 3B, 3C"></label><label>Khối 4<input id="gridGrade4" placeholder="Ví dụ: 4A, 4B, 4C"></label><label>Khối 5<input id="gridGrade5" placeholder="Ví dụ: 5A, 5B, 5C"></label></div><div class="actions"><button id="gridApplyRoster" class="btn outline">Cập nhật danh mục lớp</button><span id="gridClassList" class="muted"></span></div></div>
 <div class="gridSession"><h3>Buổi sáng</h3><label>Số tiết <select id="gridAM"></select></label></div><div id="gridMorning" class="gridScroll"></div>
 <div class="gridSession"><h3>Buổi chiều</h3><label>Số tiết <select id="gridPM"></select></label></div><div id="gridAfternoon" class="gridScroll"></div>
-<p class="muted">Giáo viên lấy theo tài khoản đăng nhập. Ô có môn khác được giữ nguyên; chuyển môn để chỉnh sửa. Khối lớp lấy từ danh mục đã khai báo; chỉ lớp có tiết mới được ghi vào phân công.</p></div></div>
+<p class="muted">Quản trị viên chọn giáo viên đã có tài khoản; giáo viên chỉ xem và chỉnh TKB của mình. Ô có môn khác được giữ nguyên; chuyển môn để chỉnh sửa. Khối lớp lấy từ danh mục đã khai báo; chỉ lớp có tiết mới được ghi vào phân công.</p></div></div>
 <div class="panel"><h2>Phân công chuyên môn tự động</h2><div class="body"><p id="gridTotal" class="gridTotal"></p><div id="gridSummary" class="gridScroll"></div><div class="actions"><button id="gridSave" class="btn primary">Lưu TKB &amp; phân công</button><span id="gridStatus" role="status" class="muted">Đang tải cấu hình...</span></div></div></div>
 <details class="panel"><summary class="body">Nhập nâng cao từ Excel / CSV / TSV</summary><div class="body"><p class="notice">Nếu chỉnh sửa bảng bên dưới, bấm Nạp bảng vào lưới rồi kiểm tra và lưu.</p><div class="panel"><h2>Phân công chuyên môn và số tiết</h2><div class="body"><p class="muted">Dán từ Excel (không gồm hàng tiêu đề), mỗi dòng: Khối | Lớp | Môn | Số tiết/tuần. Ví dụ: 4, 4A, Tiếng Anh, 4 (các cột cách nhau bằng Tab).</p><textarea id="proClasses" rows="7" placeholder="4&#9;4A&#9;Tiếng Anh&#9;4"></textarea><button id="fileClasses" class="btn outline" style="margin-top:8px">Nhập CSV / TSV</button><input type="file" id="importClasses" accept=".csv,.tsv,.txt" hidden></div></div>
 <div class="panel"><h2>Thời khóa biểu</h2><div class="body"><p class="muted">5 cột: Thứ (2–7) | Buổi (Sáng/Chiều) | Tiết TKB | Lớp | Môn. Môn và lớp phải khớp phân công. Kiểm tra trùng giờ dạy.</p><textarea id="proTT" rows="8" placeholder="2&#9;Sáng&#9;1&#9;4A&#9;Tiếng Anh"></textarea><button id="fileTT" class="btn outline" style="margin-top:8px">Nhập CSV / TSV</button><input type="file" id="importTT" accept=".csv,.tsv,.txt" hidden></div></div>
@@ -81,7 +81,7 @@ $('loadAccounts').onclick=()=>run(loadAccounts);
 $('createAccount').onclick=()=>run(async()=>{let pw=v('initialPass');$('initialPass').value='';await call('adminCreate',{name:v('newName'),email:v('newEmail'),password:pw});$('newName').value='';$('newEmail').value='';await loadAccounts();notify('Đã tạo tài khoản giáo viên.')});
 
 async function run(fn){if(working)return;working=true;$('busy').hidden=false;const b=[...document.querySelectorAll('button')];b.forEach(x=>x.disabled=true);try{await fn()}catch(e){notify(e.message||String(e))}finally{working=false;$('busy').hidden=true;b.forEach(x=>x.disabled=false)}}
-function go(page){if(!authUser)return;if(page==='settings'&&authUser.role!=='admin')return;if(page==='accounts'&&authUser.role==='admin')run(loadAccounts);for(const key of ['compose','library','sources','settings','professional','schedule','weekly','accounts'])$(key).hidden=key!==page;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('crumb').textContent=({compose:'Soạn giáo án',library:'Kho giáo án',sources:'Tài liệu và mẫu',settings:'Kết nối AI',professional:'Kho nguồn & chuyên môn',schedule:'Thời khóa biểu & phân công',weekly:'Kế hoạch tuần',accounts:'Cài đặt tài khoản'})[page];window.scrollTo(0,0);if(page==='schedule'&&professional)gridRender();if((page==='professional'||page==='weekly'||page==='schedule')&&!professional)run(proLoad)}
+function go(page){if(!authUser)return;if(page!=='schedule'&&gridForeign){if(gridHasEdits()){notify('Lưu hoặc tải lại TKB của giáo viên đang chọn trước khi rời trang.');return;}gridRestoreOwn();}if(page==='settings'&&authUser.role!=='admin')return;if(page==='accounts'&&authUser.role==='admin')run(loadAccounts);for(const key of ['compose','library','sources','settings','professional','schedule','weekly','accounts'])$(key).hidden=key!==page;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('crumb').textContent=({compose:'Soạn giáo án',library:'Kho giáo án',sources:'Tài liệu và mẫu',settings:'Kết nối AI',professional:'Kho nguồn & chuyên môn',schedule:'Thời khóa biểu & phân công',weekly:'Kế hoạch tuần',accounts:'Cài đặt tài khoản'})[page];window.scrollTo(0,0);if(page==='schedule')run(async()=>{if(!professional)await proLoad();gridRender();await gridLoadTeachers()});else if((page==='professional'||page==='weekly')&&!professional)run(proLoad)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.page));
 for(let i=1;i<=20;i++)$('unit').add(new Option('Unit '+i,'Unit '+i));for(let u of ['Review','Other'])$('unit').add(new Option(u,u));
 function level(){$('level').textContent=v('grade')==='3'?'Cơ bản 1':'Cơ bản 2'}
@@ -154,7 +154,7 @@ function updateSourceCards(p){professional.files=p.files;professional.config.sou
 async function proLoad(){setProfessional(await call('getProfessional'));$('proDrive').href=state?.sourceFolder||'#'}
 $('proRefresh').onclick=()=>run(async()=>{if(professional&&!confirm('Tải lại cấu hình đã lưu, bỏ thay đổi chưa lưu?'))return;await proLoad()});
 async function saveProfessionalNow(){setProfessional(await call('saveProfessional',proConfig()));weekData=null;$('weekResults').hidden=true;notify('Đã lưu dữ liệu chuyên môn trên Drive.');$('proStatus').textContent='Đã lưu.';gridMessage('Đã lưu TKB và phân công trên Drive.')}
-$('proSave').onclick=()=>run(async()=>{if(gridCommit(false))await saveProfessionalNow()});
+$('proSave').onclick=()=>run(async()=>{if(gridForeign)throw Error('Hãy quay lại TKB của chính mình.');if(gridCommit(false))await saveProfessionalNow()});
 async function registerPro(f){if(!professional)throw Error('Chưa tải cấu hình.');let p=await call('changeSourceRegistration',{id:f.id,type:v('proType'),grade:v('proGrade'),label:v('proLabel')});updateSourceCards(p);notify('Đã đăng ký và lưu nguồn.')}
 $('proRegister').onclick=()=>run(async()=>{if(!professional)await proLoad();let f=professional.files.find(x=>x.id===v('proExisting'));if(!f)throw Error('Chọn tệp có sẵn.');await registerPro(f)});
 $('proUpload').onclick=()=>run(async()=>{if(!professional)await proLoad();let f=$('proFile').files[0];if(!f)throw Error('Chọn tệp trước.');if(f.size>20*1024*1024)throw Error('Tệp quá lớn. Hãy lưu trực tiếp vào Drive.');let b64=await new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(f)}),meta=await call('uploadProfessional',{name:f.name,data:b64});professional.files.push(meta);await registerPro(meta);$('proFile').value='';await refresh()});
@@ -170,6 +170,8 @@ for(const [id,fmt,plans] of [['weekScheduleWord','docx',false],['weekSchedulePDF
 
 for(const id of ['gridAM','gridPM']){for(let i=1;i<=12;i++)$(id).add(new Option(i,i));$(id).value=4}
 let gridDraft=null,gridDirty=false,gridRawDirty=false,gridRosterDirty=false;
+let gridForeign=null,gridOwnRaw=null;
+const gridHasEdits=()=>gridDirty||gridRawDirty||gridRosterDirty;
 const gridGrades=[3,4,5],gridRosterIds=['gridGrade3','gridGrade4','gridGrade5'];
 const gridDays=[2,3,4,5,6],gridSessions=['Sáng','Chiều'];
 const gridKey=(...p)=>JSON.stringify(p);
@@ -244,7 +246,10 @@ function gridApplyRoster(){
  gridDraft.registry=roster;gridDirty=true;gridRosterDirty=false;gridFillRoster();gridMessage('Đã cập nhật danh mục lớp. Bấm Lưu TKB & phân công để lưu lên Drive.');gridRender();return true;
 }
 function gridRender(){
- $('gridTeacher').value=authUser?.name||'';
+ const teacherSelect=$('gridTeacher');
+ if(teacherSelect.options.length===1)teacherSelect.options[0].textContent=(authUser?.name||'Tài khoản của tôi')+' (tôi)';
+ teacherSelect.value=gridForeign?.uid||'';
+ $('gridTeacherHelp').textContent=gridForeign?'Đang chỉnh TKB của '+gridForeign.name+'.':authUser?.role==='admin'?'Chọn người cần phân công. Thêm giáo viên tại Cài đặt tài khoản.':'TKB riêng của tài khoản đăng nhập.';
  for(const id of ['gridMorning','gridAfternoon','gridSummary','gridSubjects'])$(id).replaceChildren();
  if(!gridDraft)return;
  const subject=v('gridSubject').trim(), classes=[...gridDraft.registry.keys()].sort((a,b)=>a.localeCompare(b,'vi',{numeric:true}));
@@ -264,8 +269,8 @@ function gridRender(){
    }body.append(row)
   }table.append(body);$(id).append(table)
  }
- const derived=gridDerive(gridDraft),table=node('table',null,'gridTable'),thead=node('thead'),tr=node('tr');for(const label of ['Khối','Lớp','Môn','Sáng','Chiều','Tiết/tuần'])tr.append(node('th',label));thead.append(tr);table.append(thead);const body=node('tbody');
- for(const x of derived){const row=node('tr');for(const val of [x.grade,x.cls,x.subject,x.am,x.pm,x.count])row.append(node('td',String(val)));body.append(row)}table.append(body);$('gridSummary').append(table);
+ const derived=gridDerive(gridDraft),table=node('table',null,'gridTable'),thead=node('thead'),tr=node('tr');for(const label of ['Giáo viên','Khối','Lớp','Môn','Sáng','Chiều','Tiết/tuần'])tr.append(node('th',label));thead.append(tr);table.append(thead);const body=node('tbody');
+ for(const x of derived){const row=node('tr');for(const val of [gridForeign?.name||authUser?.name||'',x.grade,x.cls,x.subject,x.am,x.pm,x.count])row.append(node('td',String(val)));body.append(row)}table.append(body);$('gridSummary').append(table);
  const sat=gridDraft.rows.filter(x=>x.day===7).length,total=gridDraft.rows.length;
  $('gridTotal').textContent=total+' tiết/tuần · '+derived.length+' phân công'+(sat?' · '+sat+' tiết thứ Bảy được giữ nguyên':'');
  if(!derived.length)$('gridSummary').append(node('p','Chọn lớp tại các ô TKB để hệ thống tự tổng hợp.','muted'));
@@ -286,10 +291,58 @@ for(const id of gridRosterIds)$(id).addEventListener('input',()=>{gridRosterDirt
 $('gridApplyRoster').onclick=()=>{try{gridApplyRoster()}catch(e){notify(e.message);gridMessage(e.message)}};
 $('gridReadRaw').onclick=()=>{if((gridDirty||gridRosterDirty)&&!confirm('Bỏ thay đổi trên lưới để nạp bảng nâng cao?'))return;gridLoadFromRaw()};
 for(const id of ['proClasses','proTT'])$(id).addEventListener('input',()=>{gridRawDirty=true;gridMessage('Bảng nâng cao đã thay đổi. Bấm Nạp bảng vào lưới.')});
-$('gridSave').onclick=()=>run(async()=>{if(gridCommit(true))await saveProfessionalNow()});
-$('gridReload').onclick=()=>run(async()=>{if((gridDirty||gridRawDirty||gridRosterDirty)&&!confirm('Bỏ thay đổi chưa lưu?'))return;await proLoad()});
+$('gridSave').onclick=()=>run(async()=>{
+ if(!gridCommit(true))return;
+ if(!gridForeign){await saveProfessionalNow();return;}
+ const target=gridForeign;
+ const saved=await call('adminSaveSchedule',target.uid,{classes:v('proClasses'),timetable:v('proTT'),baseClasses:target.classes,baseTimetable:target.timetable});
+ gridForeign={...target,...saved};$('proClasses').value=saved.classes;$('proTT').value=saved.timetable;gridLoadFromRaw();
+ gridMessage('Đã lưu TKB và phân công của '+target.name+'.');notify('Đã lưu đúng tài khoản giáo viên.');
+});
+$('gridReload').onclick=()=>run(async()=>{
+ if(gridHasEdits()&&!confirm('Bỏ thay đổi chưa lưu?'))return;
+ if(gridForeign){const res=await call('adminGetSchedule',gridForeign.uid);gridForeign={...gridForeign,...res};$('proClasses').value=res.classes;$('proTT').value=res.timetable;gridLoadFromRaw()}
+ else await proLoad();
+ await gridLoadTeachers();
+});
 $('openSchedule').onclick=()=>go('schedule');
 window.addEventListener('beforeunload',e=>{if(gridDirty||gridRawDirty||gridRosterDirty){e.preventDefault();e.returnValue=''}});
+
+
+async function gridLoadTeachers(){
+ const sel=$('gridTeacher'),myLabel=(authUser?.name||'Tài khoản của tôi')+' (tôi)';
+ if(authUser?.role!=='admin'){sel.replaceChildren(new Option(myLabel,''));sel.value='';return}
+ try{
+  const list=await call('adminList');
+  const options=[new Option(myLabel,'')];
+  for(const rec of list.filter(a=>a.enabled))options.push(new Option(rec.name+' · '+rec.email,rec.uid));
+  if(gridForeign&&!options.some(o=>o.value===gridForeign.uid)){options.push(new Option(gridForeign.name+' (không còn hoạt động)',gridForeign.uid));}
+  sel.replaceChildren(...options);sel.value=gridForeign?.uid||'';
+  if(list.filter(a=>a.enabled).length===0)$('gridTeacherHelp').textContent='Chưa có giáo viên khác. Tạo tài khoản tại menu Cài đặt tài khoản.';
+ }catch(e){notify('Không tải được danh sách giáo viên: '+e.message)}
+}
+function gridRestoreOwn(){
+ if(!gridForeign)return;
+ gridForeign=null;
+ $('proClasses').value=gridOwnRaw.classes;$('proTT').value=gridOwnRaw.timetable;gridOwnRaw=null;
+ gridLoadFromRaw();
+}
+$('gridTeacher').onchange=()=>{
+ const sel=$('gridTeacher'),next=sel.value,before=gridForeign?.uid||'';
+ if(next===before)return;
+ if(working||!professional||gridHasEdits()){sel.value=before;notify('Lưu hoặc tải lại TKB hiện tại trước khi đổi giáo viên.');return}
+ if(!next){gridRestoreOwn();return}
+ if(authUser?.role!=='admin'){sel.value=before;return}
+ const name=sel.selectedOptions[0].textContent.split(' · ')[0];
+ sel.value=before;
+ run(async()=>{
+  const data=await call('adminGetSchedule',next);
+  if(!gridForeign)gridOwnRaw={classes:v('proClasses'),timetable:v('proTT')};
+  gridForeign={uid:next,name,...data};
+  $('proClasses').value=data.classes;$('proTT').value=data.timetable;
+  gridLoadFromRaw();gridMessage('Đang xem TKB của '+name+'.');
+ })
+};
 
 </script></body></html>
 
