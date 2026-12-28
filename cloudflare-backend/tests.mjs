@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {proDefault_,proWeek_,cleanMeta_,frame_,cleanPlan_,parseJson_} from './core.mjs';
+import worker from './worker.mjs';
+const cfg={...proDefault_(),monday:'2026-09-07',classes:'4\t4A\tTiếng Anh\t1\n4\t4B\tTiếng Anh\t1',timetable:'2\tSáng\t1\t4A\tTiếng Anh\n3\tChiều\t2\t4B\tTiếng Anh',curriculum:'4\tTiếng Anh\t1\t1\t1\tUnit 1\tLesson 1\tBài thử nghiệm\t1-2-3\tNội dung thử nghiệm'};
+const w=proWeek_(cfg,1,'4');assert.equal(w.rows.length,2);assert.equal(w.lessons.length,1);assert.equal(w.errors.length,0);assert.equal(w.start,'2026-09-07');assert.equal(w.rows[1].date,'2026-09-08');
+assert.throws(()=>proWeek_({...cfg,monday:'2026-09-08'},1,'4'),/thứ Hai/);
+assert.ok(proWeek_({...cfg,curriculum:''},1,'4').errors.length);
+const m=cleanMeta_({grade:4,year:'2026-2027',week:1,period:1,unit:'Unit 1',lesson:'Lesson 1',minutes:35,notes:'test',digital:true});
+const p=frame_(m);assert.equal(cleanPlan_(p,m,false).activities.reduce((n,a)=>n+a.minutes,0),35);assert.throws(()=>cleanPlan_({...p,activities:[]},m,true));assert.throws(()=>parseJson_('fake'));
+const env={};let x=await worker.fetch(new Request('https://worker.example/'),env);assert.equal((await x.json()).data.firebaseConfigured,false);
+x=await worker.fetch(new Request('https://worker.example/',{method:'POST',body:JSON.stringify({action:'rpc',args:['fake','listPlans',[]]})}),env);assert.equal(x.status,503);
+x=await worker.fetch(new Request('https://worker.example/',{method:'POST',headers:{Origin:'https://evil.example'},body:'{}'}),env);assert.equal(x.status,403);
+console.log('PASS: timetable, de-duplication, Monday validation, missing PPCT, plan timing, invalid AI JSON, no credentials, blocked foreign origin.');
