@@ -65,9 +65,9 @@ async function rawWorkerCall(name,...args){
  if(!API_ENDPOINT.endsWith('.workers.dev/'))throw Error('Máy chủ Worker chưa được cấu hình.');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),330000);
  try { const r=await fetch(API_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,body:JSON.stringify({v:1,action:name,args})});
- if(!r.ok)throw Error('Máy chủ phản hồi HTTP '+r.status);
+ 
  let p;try{p=await r.json()}catch(_){throw Error('Máy chủ không trả dữ liệu hợp lệ. Vui lòng thử lại.')}
- if(!p||p.ok!==true)throw Error(p&&p.error||'Không xử lý được yêu cầu.');
+ if(!r.ok||!p||p.ok!==true)throw Error(p&&p.error||'Máy chủ phản hồi HTTP '+r.status);
  return p.data;
  }catch(e){if(e.name==='AbortError')throw Error('Máy chủ phản hồi quá lâu.');if(e instanceof TypeError)throw Error('Không kết nối được máy chủ. Kiểm tra mạng hoặc thử lại.');throw e;}finally{clearTimeout(timer);}
 }
