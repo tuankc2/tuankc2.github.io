@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Replace ADMIN_UID_HERE before deploying. Do not open rules for anonymous users.
+    function admin() { return request.auth != null && request.auth.uid == 'ADMIN_UID_HERE'; }
+    function enabled() { return request.auth != null && exists(/databases/$(database)/documents/gaRoles/$(request.auth.uid)) && get(/databases/$(database)/documents/gaRoles/$(request.auth.uid)).data.enabled == true && get(/databases/$(database)/documents/gaRoles/$(request.auth.uid)).data.email == request.auth.token.email; }
+    function authorized(uid) { return admin() || (enabled() && request.auth.uid == uid); }
+    match /gaRoles/{uid} {
+      allow get: if admin() || (request.auth != null && request.auth.uid == uid);
+      allow list: if admin();
+      allow create, update: if admin() && request.resource.data.keys().hasOnly(['name','email','enabled','created']) && request.resource.data.enabled is bool;
+      allow delete: if false;
+    }
+    match /gaUsers/{uid}/config/{doc} {
+      allow read: if authorized(uid);
+      allow create, update: if authorized(uid) && doc == 'main' && request.resource.data.keys().hasOnly(['json','updated']) && request.resource.data.json is string && request.resource.data.json.size() < 700000;
+      allow delete: if false;
+    }
+    match /gaUsers/{uid}/plans/{doc} {
+      allow read: if authorized(uid);
+      allow create, update: if authorized(uid) && request.resource.data.keys().hasOnly(['json','name','updated']) && request.resource.data.json is string && request.resource.data.json.size() < 700000;
+      allow delete: if false;
+    }
+    match /gaQuota/{quota} {
+      allow get: if admin() || enabled();
+      allow create: if (admin() || enabled()) && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == 1;
+      allow update: if (admin() || enabled()) && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count is int && request.resource.data.count == resource.data.count + 1 && request.resource.data.count <= 10;
+      allow list, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
