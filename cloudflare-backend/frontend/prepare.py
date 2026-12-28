@@ -7,6 +7,8 @@ s=re.sub(r'const API_ENDPOINT="https://script\.google\.com/[^"]+";', 'const API_
 s=s.replace("if(!API_ENDPOINT.startsWith('https://script.google.com/macros/s/'))throw Error('Bản V6 chưa được cấu hình URL triển khai mới.');","if(!API_ENDPOINT.endsWith('.workers.dev/'))throw Error('Máy chủ Worker chưa được cấu hình.');")
 # The original API function executes only against the Worker; browser exports are intercepted separately.
 s=s.replace('async function directCall(name,...args){','async function rawWorkerCall(name,...args){',1)
+s=s.replace("if(!r.ok)throw Error('Máy chủ phản hồi HTTP '+r.status);", "")
+s=s.replace("if(!p||p.ok!==true)throw Error(p&&p.error||'Không xử lý được yêu cầu.');", "if(!r.ok||!p||p.ok!==true)throw Error(p&&p.error||'Máy chủ phản hồi HTTP '+r.status);")
 extras=Path('cloudflare-backend/frontend/export.js').read_text()
 extras+='''
 async function directCall(name,...args){
