@@ -73,7 +73,7 @@ async function ai(ctx,p,prompt){
  if(p==='gemini'){url='https://generativelanguage.googleapis.com/v1beta/models/'+c.model+':generateContent';headers['x-goog-api-key']=c.key;body={contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:.25,maxOutputTokens:9000,responseMimeType:'application/json'}}}
  else{url='https://api.groq.com/openai/v1/chat/completions';headers.Authorization='Bearer '+c.key;body={model:c.model,messages:[{role:'user',content:prompt}],temperature:.25,max_completion_tokens:4500,response_format:{type:'json_object'}}}
  let res=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body),redirect:'error'});
- assert(res.ok,p+' HTTP '+res.status+' — kiểm tra hạn mức, API key hoặc mô hình.',res.status===429?429:503);
+ if(!res.ok){let detail='';try{const d=await res.json(),m=String(d.error?.message||'');if(/location|region|country/i.test(m))detail=' (khu vực gọi API không được hỗ trợ)';else if(/API key|credential|unauthenticated/i.test(m))detail=' (khóa API hoặc xác thực)';else if(/quota|rate limit|resource exhausted/i.test(m))detail=' (hạn mức)';else if(/not found|model.*not supported/i.test(m))detail=' (mô hình không khả dụng)';else if(/billing|payment/i.test(m))detail=' (điều kiện thanh toán)';else if(/permission|denied/i.test(m))detail=' (quyền truy cập)';}catch{}throw err(p+' HTTP '+res.status+detail+' — kiểm tra nhà cung cấp.',res.status===429?429:503);}
  const data=await res.json(),text=p==='gemini'?(data.candidates?.[0]?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join(''):data.choices?.[0]?.message?.content;
  assert(text,'AI không trả nội dung.',502);return {text,model:c.model}
 }
@@ -110,7 +110,7 @@ async function rpc(ctx,uid,method,args){
  case 'weeklyExisting':return existing(ctx,uid,x,args[1]);
  case 'weeklyGenerate':{let m=await draft(ctx,uid,x,args[1],args[2],args[3]),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));if(d){let r=JSON.parse(decode(d).json);if(!r.origin.startsWith('Khung thủ công'))return {...r,reused:true}}
  let d2=await generate(ctx,uid,m),r=await savePlan(ctx,uid,d2);return {...d2,id:r.id}}
- case 'testProvider':{admin(ctx);let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);return {ok:true,message:'Kết nối thật OK · '+r.model+' · '+now()}}
+ case 'testProvider':{admin(ctx);try{let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);return {ok:true,message:'Kết nối thật OK · '+r.model+' · '+now()}}catch(e){return {ok:false,message:'Kiểm tra AI thất bại: '+(e.status?e.message:'Lỗi mạng/ phản hồi AI.')}}}
  case 'adminList':return adminAccounts(ctx);
  case 'adminGetSchedule':{admin(ctx);const c=await config(ctx,id(x));return {classes:c.classes,timetable:c.timetable}}
  case 'adminSaveSchedule':{admin(ctx);const t=id(x),c=await config(ctx,t);return saveConfig(ctx,t,{...c,classes:args[1].classes,timetable:args[1].timetable})}
@@ -128,7 +128,7 @@ export default {async fetch(request,env){
  let origin=request.headers.get('Origin'),allowed=env.FRONTEND_ORIGIN||'https://giao-an-ai-pro-free.pages.dev';
  if(origin&&origin!==allowed)return response({ok:false,error:'Origin không được phép.'},403,null);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':allowed,'access-control-allow-methods':'POST, GET, OPTIONS','access-control-allow-headers':'Content-Type','cache-control':'no-store','Vary':'Origin'}});
- if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.1-staging',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
+ if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.1.1-staging',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
  try{
  assert(request.method==='POST','Phương thức không hỗ trợ.',405);assert(Number(request.headers.get('Content-Length')||0)<1500000,'Yêu cầu quá lớn.',413);const raw=await request.text();assert(enc.encode(raw).length<1500000,'Yêu cầu quá lớn.',413);const {action,args}=JSON.parse(raw);assert(Array.isArray(args)&&args.length<=8,'Yêu cầu không hợp lệ.');
  let data;
