@@ -1,4 +1,4 @@
-import {str_,cleanMeta_,frame_,cleanPlan_,parseJson_,instruction_,proDefault_,proParse_,proWeek_,planName_,specialLessonKind_,specialSource_} from './core.mjs';
+import {str_,cleanMeta_,frame_,cleanPlan_,parseJson_,instruction_,proDefault_,proParse_,proWeek_,scheduleAt_,proDate_,planName_,specialLessonKind_,specialSource_} from './core.mjs';
 const CAP=10, PROJECT='giao-an-ai-pro-free-auth', MAX=800000;
 const enc=new TextEncoder();
 const err=(message,status=400)=>Object.assign(new Error(message),{status});
@@ -67,7 +67,24 @@ async function saveWeekNotes(ctx,uid,items){
  if(changed){c.curriculum=lines.join('\n');proParse_(c);await put(ctx,path,{json:JSON.stringify(c),updated:now()},'?currentDocument.updateTime='+encodeURIComponent(doc.updateTime));}
  return {config:c,files:sourceFiles(c),changed};
 }
-async function saveConfig(ctx,uid,input){const clean=configClean(input);return mutateConfig(ctx,uid,c=>{for(const k of ['year','monday','classes','timetable','curriculum','exceptions','indicator'])c[k]=clean[k]})}
+async function saveConfig(ctx,uid,input){const clean=configClean(input);return mutateConfig(ctx,uid,c=>{for(const k of ['year','monday','curriculum','exceptions','indicator'])c[k]=clean[k];if(!c.scheduleHistory?.length){c.classes=clean.classes;c.timetable=clean.timetable}else assert(clean.classes===c.classes&&clean.timetable===c.timetable,'Dữ liệu TKB đã thay đổi. Tải lại và sửa ở mục Thời khóa biểu theo ngày hiệu lực.',409)})}
+function scheduleView(c,date){proDate_(date);const v=scheduleAt_(c,date);return {classes:v.classes,timetable:v.timetable,selectedFrom:v.from,revision:c.scheduleRevision||'',versions:(c.scheduleHistory||[]).filter(x=>x.from).map(x=>x.from).sort(),year:c.year,monday:c.monday};}
+async function saveSchedule(ctx,uid,x){
+ const date=safeText(x.date,10);proDate_(date);
+ const classes=safeText(x.classes,100000),timetable=safeText(x.timetable,100000);
+ const parsed=proParse_({...proDefault_(),classes,timetable});
+ for(const a of parsed.classes)assert(parsed.tt.filter(t=>t.cls===a.cls&&t.subject===a.subject).length===a.count,'Số tiết không khớp phân công '+a.cls);
+ const res=await mutateConfig(ctx,uid,c=>{
+  assert((c.scheduleRevision||'')===String(x.revision||''),'TKB đã thay đổi. Hãy tải lại.',409);
+  const h=Array.isArray(c.scheduleHistory)&&c.scheduleHistory.length?[...c.scheduleHistory]:[{from:'',classes:c.classes||'',timetable:c.timetable||''}];
+  const index=h.findIndex(v=>v.from===date);assert(index<0||x.replace===true,'Ngày này đã có TKB. Chọn xác nhận thay thế.');
+  const entry={from:date,classes,timetable};
+  if(index<0)h.push(entry);else h[index]=entry;
+  assert(h.length<=53,'Đã có 52 mốc thay đổi TKB. Liên hệ quản trị để lưu trữ lịch cũ.');
+  h.sort((a,b)=>a.from.localeCompare(b.from));c.scheduleHistory=h;c.scheduleRevision=crypto.randomUUID();
+  const latest=h[h.length-1];c.classes=latest.classes;c.timetable=latest.timetable;
+ });return {...scheduleView(res.config,date),...res};
+}
 function sourceFiles(c){return [...(c.sources||[]).map(r=>({...r,scope:'private'})),...(c.sharedSources||[]).map(r=>({...r,scope:'shared'}))].filter(r=>r.url).map(r=>({id:r.id,name:r.name,mime:r.mime,url:r.url,size:r.size||0,grade:r.grade,type:r.type,scope:r.scope,updated:r.updated||''}));}
 const PROFILE_TEXT={teacher:100,school:150,lessonTitle:120,scheduleTitle:120,objectiveTitle:100,knowledgeTitle:100,competenceTitle:100,qualityTitle:100,materialTitle:100,procedureTitle:100,reflectionTitle:100,teacherColumn:80,pupilColumn:80,approvalTitle:80,signatureTitle:80,lessonRef:500,scheduleRef:500};
 function cleanProfile(x){
@@ -169,8 +186,10 @@ async function rpc(ctx,uid,method,args){
  let d2=await generate(ctx,uid,m),r=await savePlan(ctx,uid,d2);return {...d2,id:r.id}}
  case 'testProvider':{admin(ctx);let ok=false,message;try{let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);ok=true;message='Kết nối thật OK · '+r.model+' · '+now()}catch(e){message='Kiểm tra AI thất bại: '+(e.status?e.message:'Lỗi mạng/ phản hồi AI.')+' · '+now()}const saved=await recordAIHealth(ctx,x,message).catch(()=>false);return {ok,message:message+(saved?'':' · Chưa lưu được trạng thái kiểm tra.')}}
  case 'adminList':return adminAccounts(ctx);
- case 'adminGetSchedule':{admin(ctx);const c=await config(ctx,id(x));return {classes:c.classes,timetable:c.timetable}}
- case 'adminSaveSchedule':{admin(ctx);const t=id(x),c=await config(ctx,t);return saveConfig(ctx,t,{...c,classes:args[1].classes,timetable:args[1].timetable})}
+ case 'getSchedule':return scheduleView(await C(),x);
+ case 'saveSchedule':return saveSchedule(ctx,uid,x);
+ case 'adminGetSchedule':{admin(ctx);const c=await config(ctx,id(x));return scheduleView(c,args[1]||day())}
+ case 'adminSaveSchedule':{admin(ctx);const t=id(x),role=decode(await fs(ctx,rolePath(t)));assert(role.email,'Không có giáo viên.');return saveSchedule(ctx,t,args[1])}
  case 'adminSetEnabled':{admin(ctx);const who=id(x);assert(who!==ctx.env.ADMIN_UID&&typeof args[1]==='boolean','Yêu cầu không hợp lệ.');const r=decode(await fs(ctx,rolePath(who)));assert(r.email,'Chưa có hồ sơ.');await put(ctx,rolePath(who),{...r,enabled:args[1]});return {ok:true}}
  case 'adminCreate':{admin(ctx);let e=safeText(x.email,254).toLowerCase(),name=safeText(x.name,100);assert(e.includes('@')&&name&&typeof x.password==='string'&&x.password.length>=12,'Kiểm tra email, tên và mật khẩu ít nhất 12 ký tự.');let r=await auth(ctx.env,'signUp',{email:e,password:x.password,returnSecureToken:true});await put(ctx,rolePath(id(r.localId)),{email:e,name,enabled:true,created:now()});const c=await config(ctx,ctx.uid);let sharedWarning=false;if(c.sharedSources?.length)try{await mutateConfig(ctx,r.localId,t=>{t.sharedSources=c.sharedSources})}catch{sharedWarning=true}return {ok:true,uid:r.localId,sharedWarning}}
  case 'changePassword':{assert(typeof args[1]==='string'&&args[1].length>=12,'Mật khẩu mới ít nhất 12 ký tự.');let r=await auth(ctx.env,'signInWithPassword',{email:ctx.email,password:x,returnSecureToken:true});await auth(ctx.env,'update',{idToken:r.idToken,password:args[1],returnSecureToken:true});return {ok:true}}
@@ -185,7 +204,7 @@ export default {async fetch(request,env){
  let origin=request.headers.get('Origin'),allowed=env.FRONTEND_ORIGIN||'https://giao-an-ai-pro-free.pages.dev';
  if(origin&&origin!==allowed)return response({ok:false,error:'Origin không được phép.'},403,null);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':allowed,'access-control-allow-methods':'POST, GET, OPTIONS','access-control-allow-headers':'Content-Type','cache-control':'no-store','Vary':'Origin'}});
- if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.1.7-profiles',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
+ if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.1.8-schedule',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
  try{
  assert(request.method==='POST','Phương thức không hỗ trợ.',405);assert(Number(request.headers.get('Content-Length')||0)<1500000,'Yêu cầu quá lớn.',413);const raw=await request.text();assert(enc.encode(raw).length<1500000,'Yêu cầu quá lớn.',413);const {action,args}=JSON.parse(raw);assert(Array.isArray(args)&&args.length<=8,'Yêu cầu không hợp lệ.');
  let data;
