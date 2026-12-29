@@ -1,0 +1,121 @@
+name: Deploy Giao An AI Pro Free
+
+on:
+  push:
+    branches: [groq-primary-test]
+    paths:
+      - '.github/workflows/deploy-giao-an.yml'
+      - 'cloudflare-backend/worker.js'
+      - 'cloudflare-preview/index.html'
+      - 'cloudflare-preview/_headers'
+      - 'cloudflare-preview/worker-preview.html'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: giao-an-ai-pro-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: '9b9195df48f05ec3490f14983593deea'
+      WORKER_NAME: giao-an-ai-pro-api
+      PAGES_PROJECT: giao-an-ai-pro-free
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp cloudflare-backend/worker.js "$RUNNER_TEMP/worker.mjs"
+          node --check "$RUNNER_TEMP/worker.mjs"
+          for f in index.html _headers worker-preview.html; do
+            test -s "cloudflare-preview/$f"
+          done
+          mkdir -p "$RUNNER_TEMP/ga-site" "$RUNNER_TEMP/ga-cli"
+          cp cloudflare-preview/{index.html,_headers,worker-preview.html} "$RUNNER_TEMP/ga-site/"
+      - name: Check deployment access and existing targets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GA_DEPLOY_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Create repository secret CLOUDFLARE_GA_DEPLOY_TOKEN before deployment."; exit 1; }
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          umask 077
+          curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/workers/scripts/$WORKER_NAME/settings" -o "$RUNNER_TEMP/ga-worker-settings.json"
+          jq -e '.success == true and (.result.bindings | type == "array")' "$RUNNER_TEMP/ga-worker-settings.json" >/dev/null
+          jq -e 'any(.result.bindings[]; .name == "CF_AI_FREE" and .type == "ai")' "$RUNNER_TEMP/ga-worker-settings.json" >/dev/null
+          curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/pages/projects/$PAGES_PROJECT" -o "$RUNNER_TEMP/ga-pages.json"
+          jq -e --arg project "$PAGES_PROJECT" '.success == true and .result.name == $project and (.result.production_branch | type == "string" and length > 0)' "$RUNNER_TEMP/ga-pages.json" >/dev/null
+          echo "Existing Worker and Pages project verified."
+      - name: Install Cloudflare CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/ga-cli" --no-audit --no-fund wrangler@4.177.0
+      - name: Update Worker code only (retain settings and bindings)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GA_DEPLOY_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME"
+          umask 077
+          # Cloudflare content-only API deliberately leaves existing metadata intact.
+          curl -fsS --max-time 90 -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -F 'metadata={"main_module":"worker.js"};type=application/json' \
+            -F 'worker.js=@cloudflare-backend/worker.js;type=application/javascript+module' \
+            "$base/content" -o "$RUNNER_TEMP/ga-worker-upload.json"
+          jq -e '.success == true' "$RUNNER_TEMP/ga-worker-upload.json" >/dev/null
+          curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/settings" -o "$RUNNER_TEMP/ga-worker-after.json"
+          jq -e '.success == true' "$RUNNER_TEMP/ga-worker-after.json" >/dev/null
+          # Compare binding names and types; never print plaintext values or secrets.
+          cmp -s <(jq -Sc '.result.bindings | map({name,type}) | sort_by(.name)' "$RUNNER_TEMP/ga-worker-settings.json") <(jq -Sc '.result.bindings | map({name,type}) | sort_by(.name)' "$RUNNER_TEMP/ga-worker-after.json")
+          expected="$(node -e "const s=require('fs').readFileSync('cloudflare-backend/worker.js','utf8');const m=s.match(/service:'giao-an-ai-pro-worker',version:'([^']+)'/);if(!m)process.exit(1);console.log(m[1])")"
+          for attempt in {1..12}; do
+            if curl -fsS --max-time 20 "https://giao-an-ai-pro-api.tuantran-gv668-2.workers.dev/?check=$GITHUB_SHA" -o "$RUNNER_TEMP/ga-health.json" && jq -e --arg version "$expected" '.ok == true and .data.version == $version and .data.firebaseConfigured == true and .data.aiConfigured == true' "$RUNNER_TEMP/ga-health.json" >/dev/null; then
+              echo "Worker version and configured services verified (not a live AI generation test)."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Worker health/version check failed; Pages deployment stopped."
+          exit 1
+      - name: Publish only the lesson-plan website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GA_DEPLOY_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="$(jq -r '.result.production_branch' "$RUNNER_TEMP/ga-pages.json")"
+          cd "$RUNNER_TEMP/ga-site"
+          "$RUNNER_TEMP/ga-cli/node_modules/.bin/wrangler" pages deploy . --project-name="$PAGES_PROJECT" --branch="$branch"
+      - name: Verify public website matches uploaded source
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            if curl -fsSL --max-time 20 "https://giao-an-ai-pro-free.pages.dev/worker-preview?check=$GITHUB_SHA" -o "$RUNNER_TEMP/ga-live.html" && cmp -s "$RUNNER_TEMP/ga-site/worker-preview.html" "$RUNNER_TEMP/ga-live.html"; then
+              echo "Production website content verified."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Production website content did not match; inspect deployment."
+          exit 1
+      - name: Remove temporary settings
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP"/ga-worker-*.json "$RUNNER_TEMP"/ga-pages.json "$RUNNER_TEMP"/ga-health.json
