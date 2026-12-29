@@ -39,7 +39,7 @@ function safeName_(s){return String(s).replace(/[^\p{L}\p{N}._ -]+/gu,'_').slice
 function planName_(m){return safeName_(m.year+'_L'+m.grade+'_Tuan'+String(m.week).padStart(2,'0')+'_Tiet'+String(m.period).padStart(3,'0')+'_'+m.unit+'_'+m.lesson)}
 function proDefault_(){return {year:'2026-2027',monday:'',classes:'',timetable:'',curriculum:'',exceptions:'',indicator:'',sources:[]}}
 function proRows_(s){return String(s||'').replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()&&!x.trim().startsWith('#')).map(x=>x.split('\t').map(y=>y.trim()))}
-function proDate_(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error('Ngày phải theo dạng YYYY-MM-DD.');const d=new Date(s+'T00:00:00Z');if(isNaN(d)||d.toISOString().slice(0,10)!==s)throw Error('Ngày không hợp lệ: '+s);return d}
+function proDate_(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error('Ngày phải theo dạng YYYY-MM-DD.');const d=new Date(s+'T00:00:00Z');if(Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==s)throw Error('Ngày không hợp lệ: '+s);return d}
 function proInt_(s,min,max,label){let n=Number(s);if(!s||!Number.isInteger(n)||n<min||n>max)throw Error(label+' phải từ '+min+' đến '+max+'.');return n}
 function proParse_(c){
  if(!/^20\d\d-20\d\d$/.test(c.year))throw Error('Năm học dạng 2026-2027.');
