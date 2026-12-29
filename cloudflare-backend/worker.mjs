@@ -67,7 +67,7 @@ async function saveWeekNotes(ctx,uid,items){
  if(changed){c.curriculum=lines.join('\n');proParse_(c);await put(ctx,path,{json:JSON.stringify(c),updated:now()},'?currentDocument.updateTime='+encodeURIComponent(doc.updateTime));}
  return {config:c,files:sourceFiles(c),changed};
 }
-async function saveConfig(ctx,uid,input){const c=configClean(input),old=await config(ctx,uid);c.sources=old.sources||[];await put(ctx,configPath(uid),{json:JSON.stringify(c),updated:now()});return {config:c,files:sourceFiles(c)}}
+async function saveConfig(ctx,uid,input){const c=configClean(input),old=await config(ctx,uid);c.sources=old.sources||[];c.aiHealth=old.aiHealth||{};await put(ctx,configPath(uid),{json:JSON.stringify(c),updated:now()});return {config:c,files:sourceFiles(c)}}
 function sourceFiles(c){return (c.sources||[]).filter(r=>r.url).map(r=>({id:r.id,name:r.name,mime:r.mime,url:r.url,size:r.size||0,grade:r.grade,type:r.type,scope:'private',updated:r.updated||''}));}
 function cleanSource(r){let u;try{u=new URL(r.url)}catch{throw err('Dán đường dẫn tệp hoặc thư mục Drive hợp lệ.')};assert(u.protocol==='https:'&&['drive.google.com','docs.google.com'].includes(u.hostname),'Chỉ chấp nhận tài liệu Google Drive/Docs.');const type=safeText(r.type,30),grade=String(r.grade||'');assert(['SGK','SGV','PPCT','PhanCong','TKB','KeHoachNam','NangLucSo','MauWord','HocLieu'].includes(type)&&['','3','4','5'].includes(grade),'Loại nguồn không hợp lệ.');let name=safeText(r.name||r.label,160);assert(name,'Thiếu tên nguồn.');return {id:crypto.randomUUID(),type,grade,name,label:name,url:u.href,mime:r.mime==='application/pdf'?'application/pdf':'text/plain',size:0,updated:now()}}
 async function registerSource(ctx,uid,r){const c=await config(ctx,uid),row=cleanSource(r);c.sources=(c.sources||[]).filter(x=>!(x.url===row.url&&x.type===row.type&&x.grade===row.grade));c.sources.push(row);assert(c.sources.length<=500,'Quá nhiều nguồn.');await put(ctx,configPath(uid),{json:JSON.stringify(c),updated:now()});return {config:c,files:sourceFiles(c)}}
@@ -75,6 +75,16 @@ async function savePlan(ctx,uid,d){const m=cleanMeta_(d.meta),p=cleanPlan_(d.pla
 async function loadPlan(ctx,uid,pid){let d=await fs(ctx,planPath(uid,pid));assert(d,'Chưa tìm thấy giáo án.',404);return JSON.parse(decode(d).json)}
 async function listPlans(ctx,uid){return (await list(ctx,plansPath(uid))).map(d=>{const p=decode(d);return {id:d.name.split('/').pop(),name:p.name,updated:p.updated,mime:'application/json',size:enc.encode(p.json).length}}).sort((a,b)=>b.updated.localeCompare(a.updated))}
 const providers=env=>['groq','gemini'].map(p=>{const prefix=p.toUpperCase();return {id:p,model:env[prefix+'_MODEL']||'',keyConfigured:!!env[prefix+'_API_KEY'],confirmedFree:env[prefix+'_FREE_CONFIRMED']==='YES',lastTest:''}})
+function providersWithHealth(env,c){return providers(env).map(p=>{const h=c.aiHealth?.[p.id];return {...p,lastTest:h?.model===p.model&&typeof h.message==='string'?h.message:''}})}
+// Persist real provider outcomes with CAS. No secret or source content is stored.
+async function recordAIHealth(ctx,p,message){
+ const model=providers(ctx.env).find(q=>q.id===p)?.model;if(!model)return false;
+ const path=configPath(ctx.uid);
+ for(let i=0;i<3;i++){const d=await fs(ctx,path);let c=d?{...proDefault_(),...JSON.parse(decode(d).json)}:proDefault_();
+ c.aiHealth={...(c.aiHealth||{}),[p]:{model,message:safeText(message,350),at:now()}};
+ try{await put(ctx,path,{json:JSON.stringify(c),updated:now()},d?'?currentDocument.updateTime='+encodeURIComponent(d.updateTime):'?currentDocument.exists=false');return true}catch(e){if(e.status!==409)throw e}
+ }return false;
+}
 function providerConfig(env,p){const v=providers(env).find(x=>x.id===p);assert(v?.keyConfigured&&v.confirmedFree&&/^[\w./-]+$/.test(v.model),'Chưa cấu hình '+p+' hoặc chưa xác nhận Free.',503);return {...v,key:env[p.toUpperCase()+'_API_KEY']}}
 const quotaPath=p=>documentPath('gaQuota',day()+'_'+p);
 async function reserve(ctx,p){for(let i=0;i<3;i++){let d=await fs(ctx,quotaPath(p));const count=decode(d).count||0;assert(count<CAP,'Đã đạt hạn mức an toàn của app: '+p+' '+CAP+'/ngày.',429);try{await put(ctx,quotaPath(p),{count:count+1},d?'?currentDocument.updateTime='+encodeURIComponent(d.updateTime):'?currentDocument.exists=false');return}catch(e){if(e.status!==409)throw e}}throw err('Có lượt AI đồng thời. Thử lại.',409)}
@@ -92,7 +102,7 @@ async function generate(ctx,uid,input){const m=cleanMeta_(input);assert(m.groqCo
  if(m.sourceId)assert(source,'Nguồn chưa được đăng ký.');
  let p=m.groqConsent?'groq':'gemini',r,prompt=instruction_(m,{name:source?source.name+' (chỉ tham chiếu, chưa đọc tệp)':'Nội dung giáo viên cung cấp',text:''});
  try{r=await ai(ctx,p,prompt)}catch(e){if(p!=='groq'||!m.consent||![429,503].includes(e.status))throw e;p='gemini';r=await ai(ctx,p,prompt)}
- let plan;try{plan=cleanPlan_(parseJson_(r.text),m,true)}catch(e){throw err('AI trả nội dung chưa đạt: '+e.message,502)};return {meta:m,plan,origin:'AI thật · '+p+' / '+r.model+' · cần thẩm định',sourceName:source?source.name+' (tham chiếu, chưa đọc tệp)':'Nội dung giáo viên cung cấp',created:now()}
+ let plan;try{plan=cleanPlan_(parseJson_(r.text),m,true)}catch(e){throw err('AI trả nội dung chưa đạt: '+e.message,502)};await recordAIHealth(ctx,p,'Kết nối thật OK · '+r.model+' · '+now()).catch(()=>false);return {meta:m,plan,origin:'AI thật · '+p+' / '+r.model+' · cần thẩm định',sourceName:source?source.name+' (tham chiếu, chưa đọc tệp)':'Nội dung giáo viên cung cấp',created:now()}
 }
 async function week(ctx,uid,w,g){return proWeek_(await config(ctx,uid),w,g)}
 async function draft(ctx,uid,w,g,k,o={}){let c=await config(ctx,uid),p=proWeek_(c,w,g);assert(!p.errors.length,p.errors.join('\n'));let x=p.lessons.find(l=>l.key===k);assert(x,'Không tìm thấy bài.');assert(/^(tiếng anh|tieng anh|english)$/i.test(x.subject),'Chỉ hỗ trợ soạn Tiếng Anh.');return cleanMeta_({grade:x.grade,year:p.year,week:p.week,period:x.period,unit:x.unit,lesson:x.lesson,topic:x.topic,part:x.part,notes:[o.notes,x.notes].filter(Boolean).join('\n'),minutes:Number(o.minutes||35),lang:'English',school:ctx.env.SCHOOL||'Trường Tiểu học Khoái Châu 2',teacher:ctx.targetName||ctx.name,indicator:c.indicator,digital:o.digital!==false,ai:!!o.ai,differentiation:true,sourceId:o.sourceId||'',consent:!!o.consent,groqConsent:!!o.groqConsent})}
@@ -104,7 +114,7 @@ async function migrate(ctx,uid,b){assert(b&&typeof b==='object','Thiếu dữ li
 async function rpc(ctx,uid,method,args){
  const C=()=>config(ctx,uid);let x=args[0];
  switch(method){
- case 'bootstrap':{let c=await C(),drive=ctx.env.DRIVE_FOLDER||'https://drive.google.com/drive/my-drive';return {root:drive,sourceFolder:drive,templateFolder:drive,providers:providers(ctx.env),counts:await counts(ctx),cap:CAP,sources:sourceFiles(c),templates:[],plans:await listPlans(ctx,uid)}}
+ case 'bootstrap':{let c=await C(),drive=ctx.env.DRIVE_FOLDER||'https://drive.google.com/drive/my-drive';return {root:drive,sourceFolder:drive,templateFolder:drive,providers:providersWithHealth(ctx.env,c),counts:await counts(ctx),cap:CAP,sources:sourceFiles(c),templates:[],plans:await listPlans(ctx,uid)}}
  case 'getProfessional':{let c=await C();return {config:c,files:sourceFiles(c)}}
  case 'saveProfessional':return saveConfig(ctx,uid,x);
  case 'saveWeekNotes':return saveWeekNotes(ctx,uid,x);
@@ -122,7 +132,7 @@ async function rpc(ctx,uid,method,args){
  case 'weeklyExisting':return existing(ctx,uid,x,args[1]);
  case 'weeklyGenerate':{let m=await draft(ctx,uid,x,args[1],args[2],args[3]),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));if(d){let r=JSON.parse(decode(d).json);if(!r.origin.startsWith('Khung thủ công'))return {...r,reused:true}}
  let d2=await generate(ctx,uid,m),r=await savePlan(ctx,uid,d2);return {...d2,id:r.id}}
- case 'testProvider':{admin(ctx);try{let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);return {ok:true,message:'Kết nối thật OK · '+r.model+' · '+now()}}catch(e){return {ok:false,message:'Kiểm tra AI thất bại: '+(e.status?e.message:'Lỗi mạng/ phản hồi AI.')}}}
+ case 'testProvider':{admin(ctx);let ok=false,message;try{let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);ok=true;message='Kết nối thật OK · '+r.model+' · '+now()}catch(e){message='Kiểm tra AI thất bại: '+(e.status?e.message:'Lỗi mạng/ phản hồi AI.')+' · '+now()}const saved=await recordAIHealth(ctx,x,message).catch(()=>false);return {ok,message:message+(saved?'':' · Chưa lưu được trạng thái kiểm tra.')}}
  case 'adminList':return adminAccounts(ctx);
  case 'adminGetSchedule':{admin(ctx);const c=await config(ctx,id(x));return {classes:c.classes,timetable:c.timetable}}
  case 'adminSaveSchedule':{admin(ctx);const t=id(x),c=await config(ctx,t);return saveConfig(ctx,t,{...c,classes:args[1].classes,timetable:args[1].timetable})}
@@ -140,7 +150,7 @@ export default {async fetch(request,env){
  let origin=request.headers.get('Origin'),allowed=env.FRONTEND_ORIGIN||'https://giao-an-ai-pro-free.pages.dev';
  if(origin&&origin!==allowed)return response({ok:false,error:'Origin không được phép.'},403,null);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':allowed,'access-control-allow-methods':'POST, GET, OPTIONS','access-control-allow-headers':'Content-Type','cache-control':'no-store','Vary':'Origin'}});
- if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.1.3-staging',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
+ if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.1.4-staging',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
  try{
  assert(request.method==='POST','Phương thức không hỗ trợ.',405);assert(Number(request.headers.get('Content-Length')||0)<1500000,'Yêu cầu quá lớn.',413);const raw=await request.text();assert(enc.encode(raw).length<1500000,'Yêu cầu quá lớn.',413);const {action,args}=JSON.parse(raw);assert(Array.isArray(args)&&args.length<=8,'Yêu cầu không hợp lệ.');
  let data;
