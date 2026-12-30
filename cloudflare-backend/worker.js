@@ -71,10 +71,10 @@ function weekSlots_(c,base){
  if(mixed){for(const t of tt){const k=t.grade+'|'+t.cls+'|'+t.subject;if(!counts.has(k))counts.set(k,{grade:t.grade,cls:t.cls,subject:t.subject,count:0});counts.get(k).count++;}}
  return {tt,classes:mixed?[...counts.values()]:days[0].p.classes,versions:[...versions],mixed};
 }
-function baseWeek_(c,week,grade){let w=proInt_(String(week),1,52,'Tuần'),g=String(grade||'all');if(!['all','1','2','3','4','5'].includes(g))throw Error('Khối không hợp lệ.');if(!c.monday)throw Error('Chưa khai báo ngày thứ Hai của tuần 1.');const p=proParse_(c),mx=p.ex.find(x=>x.week===w),base=proDate_(mx?mx.monday:c.monday);if(!mx)base.setUTCDate(base.getUTCDate()+7*(w-1));const effective=weekSlots_(c,base),cls=effective.classes.filter(x=>g==='all'||x.grade===Number(g)),tt=effective.tt.filter(x=>g==='all'||x.grade===Number(g)).sort((a,b)=>a.day-b.day||(['Sáng','Chiều'].indexOf(a.session)-['Sáng','Chiều'].indexOf(b.session))||a.slot-b.slot);let errors=[],rows=[],lessons=[],keymap=new Map();if(!cls.length)errors.push('Chưa có phân công chuyên môn của khối đã chọn.');let counters={};for(const a of cls){let n=tt.filter(t=>t.grade===a.grade&&t.cls===a.cls&&t.subject===a.subject).length;if(n!==a.count)errors.push(a.cls+' – '+a.subject+': TKB '+n+' tiết, phân công '+a.count+' tiết.');let pp=p.pp.filter(x=>x.grade===a.grade&&x.subject===a.subject&&x.week===w);if(pp.length!==a.count)errors.push('Lớp '+a.cls+' – '+a.subject+': PPCT tuần '+w+' có '+pp.length+' tiết, TKB theo ngày hiệu lực cần '+a.count+'.');}
+function baseWeek_(c,week,grade,subject=""){let w=proInt_(String(week),1,52,'Tuần'),g=String(grade||'all');if(!['all','1','2','3','4','5'].includes(g))throw Error('Khối không hợp lệ.');if(!c.monday)throw Error('Chưa khai báo ngày thứ Hai của tuần 1.');const p=proParse_(c),mx=p.ex.find(x=>x.week===w),base=proDate_(mx?mx.monday:c.monday);if(!mx)base.setUTCDate(base.getUTCDate()+7*(w-1));const effective=weekSlots_(c,base),cls=effective.classes.filter(x=>(g==='all'||x.grade===Number(g))&&(!subject||x.subject===subject)),tt=effective.tt.filter(x=>(g==='all'||x.grade===Number(g))&&(!subject||x.subject===subject)).sort((a,b)=>a.day-b.day||(['Sáng','Chiều'].indexOf(a.session)-['Sáng','Chiều'].indexOf(b.session))||a.slot-b.slot);let errors=[],rows=[],lessons=[],keymap=new Map();if(!cls.length&&!subject)errors.push('Chưa có phân công chuyên môn của khối đã chọn.');let counters={};for(const a of cls){let n=tt.filter(t=>t.grade===a.grade&&t.cls===a.cls&&t.subject===a.subject).length;if(n!==a.count)errors.push(a.cls+' – '+a.subject+': TKB '+n+' tiết, phân công '+a.count+' tiết.');let pp=p.pp.filter(x=>x.grade===a.grade&&x.subject===a.subject&&x.week===w);if(pp.length!==a.count)errors.push('Lớp '+a.cls+' – '+a.subject+': PPCT tuần '+w+' có '+pp.length+' tiết, TKB theo ngày hiệu lực cần '+a.count+'.');}
 
  for(const t of tt){let k=t.grade+'|'+t.cls+'|'+t.subject,n=(counters[k]||0)+1;counters[k]=n;let x=p.pp.find(a=>a.week===w&&a.grade===t.grade&&a.subject===t.subject&&a.seq===n),dt=new Date(base);dt.setUTCDate(dt.getUTCDate()+t.day-2);let row={...t,date:dt.toISOString().slice(0,10),seq:n,period:x?.period||'',topic:x?.topic||'',unit:x?.unit||'',lesson:x?.lesson||'',part:x?.part||'',notes:x?.notes||''};rows.push(row);if(!x){errors.push('Thiếu PPCT '+t.cls+' thứ tự '+n);continue}let lk=x.grade+'|'+x.subject+'|'+x.period;if(!keymap.has(lk)){keymap.set(lk,true);lessons.push({...x,key:lk,classes:[],specialKind:specialLessonKind_(x)})}let al=lessons.find(a=>a.key===lk);if(!al.classes.includes(t.cls))al.classes.push(t.cls)}
- return {year:c.year,week:w,grade:g,start:base.toISOString().slice(0,10),end:new Date(base.getTime()+Math.max(4,...tt.map(t=>t.day-2))*86400000).toISOString().slice(0,10),rows,lessons,scheduleVersions:effective.versions,mixedSchedule:effective.mixed,errors:[...new Set(errors)]};
+ return {year:c.year,week:w,grade:g,subject,start:base.toISOString().slice(0,10),end:new Date(base.getTime()+Math.max(4,...tt.map(t=>t.day-2))*86400000).toISOString().slice(0,10),rows,lessons,scheduleVersions:effective.versions,mixedSchedule:effective.mixed,errors:[...new Set(errors)]};
 }
 
 // Calendar overrides are scoped by school year and teacher; PPCT and plan keys remain unchanged.
@@ -131,11 +131,11 @@ function calendarEngine_(c,cal){
  }
  return {weeks,byId,base,moves,absence,invalid};
 }
-function proWeek_(c,week,grade){
+function proWeek_(c,week,grade,subject=''){
  const cal=calendarOf_(c),g=String(grade||'all');if(!['all','1','2','3','4','5'].includes(g))throw Error('Khối không hợp lệ.');
- if(!cal.buffers.length&&!cal.leaves.length&&!cal.moves.length)return baseWeek_(c,week,g);
+ if(!cal.buffers.length&&!cal.leaves.length&&!cal.moves.length)return baseWeek_(c,week,g,subject);
  const e=calendarEngine_(c,cal),a=e.byId.get(String(week));if(!a)throw Error('Không tìm thấy tuần đệm hoặc tuần PPCT.');
- const b=e.base(a.id),matches=r=>g==='all'||r.grade===Number(g),regular=b.rows.filter(matches),pending=[],changes=[];
+ const b=e.base(a.id),matches=r=>(g==='all'||r.grade===Number(g))&&(!subject||r.subject===subject),regular=b.rows.filter(matches),pending=[],changes=[];
  const rows=[];
  for(const r of regular){const move=e.moves.get(originKey_(r)),leave=e.absence(r.date);
   if(move){changes.push({...r,movedTo:move.date,toSession:move.session,toSlot:move.slot,kind:move.adjustment});continue}
@@ -152,9 +152,9 @@ function proWeek_(c,week,grade){
  }
  // For an individual lesson export include all actual dates of its original PPCT week, even if moved across weeks.
  const teachingRows=regular.filter(r=>!e.moves.has(originKey_(r))&&!e.absence(r.date)).concat([...e.moves.values()].filter(r=>String(r.originWeek)===String(a.id)&&matches(r)&&!e.absence(r.date)));
- const baseErrors=typeof a.id==='number'?baseWeek_({...c,exceptions:a.id+'\t'+a.start},a.id,g).errors:[];
+ const baseErrors=typeof a.id==='number'?baseWeek_({...c,exceptions:a.id+'\t'+a.start},a.id,g,subject).errors:[];
  const buffer=typeof a.id!=='number';
- return {...b,week:a.id,grade:g,weekLabel:a.label,buffer,start:a.start,end:shiftDate_(a.start,Math.max(4,...rows.map(r=>Math.round((proDate_(r.date)-proDate_(a.start))/86400000)))),rows,lessons,teachingRows,pending,changes,adjustmentRows:regular,errors:[...new Set([...baseErrors,...e.invalid])]};
+ return {...b,week:a.id,grade:g,subject,weekLabel:a.label,buffer,start:a.start,end:shiftDate_(a.start,Math.max(4,...rows.map(r=>Math.round((proDate_(r.date)-proDate_(a.start))/86400000)))),rows,lessons,teachingRows,pending,changes,adjustmentRows:regular,errors:[...new Set([...baseErrors,...e.invalid])]};
 }
 function calendarSuggestions_(c,x){
  const e=calendarEngine_(c,calendarOf_(c)),r=e.base(proInt_(String(x.week),1,52,'Tuần PPCT')).rows.find(r=>originKey_(r)===originKey_(x));
@@ -338,9 +338,22 @@ async function generate(ctx,uid,input){const m=cleanMeta_(input);assert(m.groqCo
  throw err('Các AI được phép chưa tạo được bài: '+failures.join(' | '),failures.every(x=>/hạn mức/.test(x))?429:502);
 
 }
-async function week(ctx,uid,w,g){return proWeek_(await config(ctx,uid),w,g)}
-async function draft(ctx,uid,w,g,k,o={}){let c=await config(ctx,uid),p=proWeek_(c,w,g);assert(!p.errors.length,p.errors.join('\n'));let x=p.lessons.find(l=>l.key===k);assert(x,'Không tìm thấy bài.');return cleanMeta_({subject:x.subject,grade:x.grade,year:p.year,week:x.week,period:x.period,unit:x.unit,lesson:x.lesson,topic:x.topic,part:x.part,notes:[specialSource_(x),o.notes,x.notes].filter(Boolean).join('\n'),minutes:Number(o.minutes||c.profile?.minutes||35),lang:englishSubject_(x.subject)?c.profile?.locale||'English':'Vietnamese',school:c.profile?.school||ctx.env.SCHOOL||'Trường Tiểu học Khoái Châu 2',teacher:c.profile?.teacher||ctx.targetName||ctx.name,indicator:c.indicator,digital:specialLessonKind_(x)!=='assessment'&&o.digital!==false,ai:specialLessonKind_(x)!=='assessment'&&!!o.ai,differentiation:true,sourceId:o.sourceId||'',consent:!!o.consent,groqConsent:!!o.groqConsent,cfConsent:!!o.cfConsent})}
-async function existing(ctx,uid,w,g){const q=await week(ctx,uid,w,g);if(q.errors.length)return {};const map={};for(let x of q.lessons){let m=await draft(ctx,uid,w,g,x.key),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));if(d){let p=JSON.parse(decode(d).json);map[x.key]={id:pid,origin:p.origin,topic:x.topic,complete:!!p.plan.objectives&&p.plan.activities?.every(a=>a.objective&&a.teacher&&a.pupil&&a.evidence)&&!p.origin?.startsWith('Khung thủ công')}}}return map}
+async function week(ctx,uid,w,g,subject=''){return proWeek_(await config(ctx,uid),w,g,subject)}
+async function draft(ctx,uid,w,g,k,o={}){let c=await config(ctx,uid),p=proWeek_(c,w,g,o.weekSubject||'');assert(!p.errors.length,p.errors.join('\n'));let x=p.lessons.find(l=>l.key===k);assert(x,'Không tìm thấy bài.');return cleanMeta_({subject:x.subject,grade:x.grade,year:p.year,week:x.week,period:x.period,unit:x.unit,lesson:x.lesson,topic:x.topic,part:x.part,notes:[specialSource_(x),o.notes,x.notes].filter(Boolean).join('\n'),minutes:Number(o.minutes||c.profile?.minutes||35),lang:englishSubject_(x.subject)?c.profile?.locale||'English':'Vietnamese',school:c.profile?.school||ctx.env.SCHOOL||'Trường Tiểu học Khoái Châu 2',teacher:c.profile?.teacher||ctx.targetName||ctx.name,indicator:c.indicator,digital:specialLessonKind_(x)!=='assessment'&&o.digital!==false,ai:specialLessonKind_(x)!=='assessment'&&!!o.ai,differentiation:true,sourceId:o.sourceId||'',consent:!!o.consent,groqConsent:!!o.groqConsent,cfConsent:!!o.cfConsent})}
+async function savedForWeek(ctx,uid,q){
+ const map={}; if(q.errors.length)return map;
+ // Keep Firestore traffic bounded and reuse the parsed timetable.
+ for(let i=0;i<q.lessons.length;i+=4){
+  await Promise.all(q.lessons.slice(i,i+4).map(async x=>{
+   const m=cleanMeta_({...x,year:q.year,minutes:35}),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));
+   if(!d)return;
+   const p=JSON.parse(decode(d).json);
+   map[x.key]={id:pid,origin:p.origin,topic:x.topic,complete:!!p.plan.objectives&&p.plan.activities?.length===5&&p.plan.activities.every(a=>a.objective&&a.teacher&&a.pupil&&a.evidence)&&!p.origin?.startsWith('Khung thủ công')};
+  }));
+ }
+ return map;
+}
+async function existing(ctx,uid,w,g,subject=''){return savedForWeek(ctx,uid,await week(ctx,uid,w,g,subject))}
 async function adminAccounts(ctx){admin(ctx);return (await list(ctx,'gaRoles')).map(r=>({...decode(r),uid:r.name.split('/').pop(),role:'teacher'}))}
 async function migrate(ctx,uid,b){assert(b&&typeof b==='object','Thiếu dữ liệu nhập.');let result={config:false,plans:0,errors:[]};if(b.config){const c=configClean(b.config);await put(ctx,configPath(uid),{json:JSON.stringify(c),updated:now()},'?currentDocument.exists=false');result.config=true}
  if(Array.isArray(b.plans)){assert(b.plans.length<=30,'Tối đa 30 giáo án/lần.');for(let d of b.plans){try{let m=cleanMeta_(d.meta),p=cleanPlan_(d.plan,m,false),pid=await planId(m);m.consent=m.groqConsent=m.cfConsent=false;let rec={meta:m,plan:p,id:pid,origin:'Nhập từ kho cũ · '+safeText(d.origin,200),sourceName:safeText(d.sourceName,200),updated:now()};await put(ctx,planPath(uid,pid),{json:JSON.stringify(rec),name:planName_(m)+'.json',updated:rec.updated},'?currentDocument.exists=false');result.plans++}catch(e){result.errors.push(e.message)}}}return result
@@ -366,9 +379,10 @@ async function rpc(ctx,uid,method,args){
  case 'loadPlan':return loadPlan(ctx,uid,x);
  case 'listPlans':return listPlans(ctx,uid);
  case 'v6FindPlan':{let m=cleanMeta_(x),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));return d?{id:pid,...JSON.parse(decode(d).json)}:null}
- case 'buildWeek':return week(ctx,uid,x,args[1]);
+ case 'buildWeek':return week(ctx,uid,x,args[1],args[2]);
+ case 'weekOverview':{const schedule=await week(ctx,uid,x,args[1],args[2]);return {schedule,saved:await savedForWeek(ctx,uid,schedule)}}
  case 'weeklyDraft':return draft(ctx,uid,x,args[1],args[2],args[3]);
- case 'weeklyExisting':return existing(ctx,uid,x,args[1]);
+ case 'weeklyExisting':return existing(ctx,uid,x,args[1],args[2]);
  case 'weeklyGenerate':{let m=await draft(ctx,uid,x,args[1],args[2],args[3]),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));if(d){let r=JSON.parse(decode(d).json);if(!r.origin.startsWith('Khung thủ công'))return {...r,reused:true}}
  let d2=await generate(ctx,uid,m),r=await savePlan(ctx,uid,d2);return {...d2,id:r.id}}
  case 'testProvider':{admin(ctx);let ok=false,message;try{let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);ok=true;message='Kết nối thật OK · '+r.model+' · '+now()}catch(e){message='Kiểm tra AI thất bại: '+(e.status?e.message:'Lỗi mạng/ phản hồi AI.')+' · '+now()}const saved=await recordAIHealth(ctx,x,message).catch(()=>false);return {ok,message:message+(saved?'':' · Chưa lưu được trạng thái kiểm tra.')}}
@@ -380,7 +394,7 @@ async function rpc(ctx,uid,method,args){
  case 'adminSetEnabled':{admin(ctx);const who=id(x);assert(who!==ctx.env.ADMIN_UID&&typeof args[1]==='boolean','Yêu cầu không hợp lệ.');const r=decode(await fs(ctx,rolePath(who)));assert(r.email,'Chưa có hồ sơ.');await put(ctx,rolePath(who),{...r,enabled:args[1]});return {ok:true}}
  case 'adminCreate':{admin(ctx);let e=safeText(x.email,254).toLowerCase(),name=safeText(x.name,100);assert(e.includes('@')&&name&&typeof x.password==='string'&&x.password.length>=12,'Kiểm tra email, tên và mật khẩu ít nhất 12 ký tự.');let r=await auth(ctx.env,'signUp',{email:e,password:x.password,returnSecureToken:true});await put(ctx,rolePath(id(r.localId)),{email:e,name,enabled:true,created:now()});const c=await config(ctx,ctx.uid);let sharedWarning=false;if(c.sharedSources?.length)try{await mutateConfig(ctx,r.localId,t=>{t.sharedSources=c.sharedSources})}catch{sharedWarning=true}return {ok:true,uid:r.localId,sharedWarning}}
  case 'changePassword':{assert(typeof args[1]==='string'&&args[1].length>=12,'Mật khẩu mới ít nhất 12 ký tự.');let r=await auth(ctx.env,'signInWithPassword',{email:ctx.email,password:x,returnSecureToken:true});await auth(ctx.env,'update',{idToken:r.idToken,password:args[1],returnSecureToken:true});return {ok:true}}
- case 'adminWeek':{admin(ctx);const target=id(x),role=decode(await fs(ctx,rolePath(target)));assert(role.email,'Không có giáo viên.');const permission=['getProfessional','buildWeek','weeklyDraft','weeklyExisting','weeklyGenerate','listPlans','loadPlan','savePlan','generatePlan','buildFrame','v6FindPlan','saveProfessional','saveProfile','saveCalendar','calendarSuggestions','saveWeekNotes','exportPlan','exportSavedPlan','exportWeek','exportSavedWeek'];assert(permission.includes(args[1])&&Array.isArray(args[2]),'Chức năng không được phép.');return rpc({...ctx,targetName:role.name},target,args[1],args[2])}
+ case 'adminWeek':{admin(ctx);const target=id(x),role=decode(await fs(ctx,rolePath(target)));assert(role.email,'Không có giáo viên.');const permission=['getProfessional','buildWeek','weekOverview','weeklyDraft','weeklyExisting','weeklyGenerate','listPlans','loadPlan','savePlan','generatePlan','buildFrame','v6FindPlan','saveProfessional','saveProfile','saveCalendar','calendarSuggestions','saveWeekNotes','exportPlan','exportSavedPlan','exportWeek','exportSavedWeek'];assert(permission.includes(args[1])&&Array.isArray(args[2]),'Chức năng không được phép.');return rpc({...ctx,targetName:role.name},target,args[1],args[2])}
  case 'migrateJson':return migrate(ctx,uid,x);
  case 'exportPlan': case 'exportSavedPlan': case 'exportWeek': case 'exportSavedWeek':throw err('Xuất Word/PDF đang được chuyển sang trình duyệt. Chưa bật ở bản thử nghiệm.',501);
  case 'uploadSource':case 'uploadProfessional':case 'changeSourceRegistration':case 'validateTemplate':case 'createDefaultTemplate':throw err('Chức năng Drive/mẫu Word chưa được kết nối. Có thể đăng ký đường dẫn hoặc nhập ghi chú.',501);
@@ -391,7 +405,7 @@ export default {async fetch(request,env){
  let origin=request.headers.get('Origin'),allowed=env.FRONTEND_ORIGIN||'https://giao-an-ai-pro-free.pages.dev';
  if(origin&&origin!==allowed)return response({ok:false,error:'Origin không được phép.'},403,null);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':allowed,'access-control-allow-methods':'POST, GET, OPTIONS','access-control-allow-headers':'Content-Type','cache-control':'no-store','Vary':'Origin'}});
- if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.2.0-multisubject',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
+ if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.2.1-weekly',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
  try{
  assert(request.method==='POST','Phương thức không hỗ trợ.',405);assert(Number(request.headers.get('Content-Length')||0)<1500000,'Yêu cầu quá lớn.',413);const raw=await request.text();assert(enc.encode(raw).length<1500000,'Yêu cầu quá lớn.',413);const {action,args}=JSON.parse(raw);assert(Array.isArray(args)&&args.length<=8,'Yêu cầu không hợp lệ.');
  let data;
