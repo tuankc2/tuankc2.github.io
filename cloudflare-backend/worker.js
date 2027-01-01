@@ -24,6 +24,23 @@ function specialSource_(m){const k=specialLessonKind_(m);if(!k)return '';const b
 }
 function stagesFor_(m){return ({introduction:['Welcome / Chào đón','Book orientation / Giới thiệu sách','Learning routines / Nề nếp học tập','Guided practice / Thực hành','Wrap-up / Củng cố'],assessment:['Preparation / Chuẩn bị','Instructions / Phổ biến quy định','Independent assessment / Làm bài độc lập','Collection / Thu và kiểm đếm bài','Closure / Kết thúc'],correction:['Preparation / Chuẩn bị','General feedback / Nhận xét chung','Guided correction / Chữa bài','Independent improvement / Tự sửa và củng cố','Follow-up / Hướng hỗ trợ']})[specialLessonKind_(m)]||STAGES;}
 function planDurations_(m){if(specialLessonKind_(m)!=='assessment')return durations_(m.minutes);const a=Math.max(1,Math.round(m.minutes*.09)),b=Math.max(1,Math.round(m.minutes*.09)),d=Math.max(1,Math.round(m.minutes*.06)),e=Math.max(1,Math.round(m.minutes*.03));return [a,b,m.minutes-a-b-d-e,d,e];}
+
+const frameNote='KHUNG THỦ CÔNG — cần giáo viên hoàn thiện và đối chiếu SGK.';
+function lessonCheck(p,m){
+ const issues=[],tips=[],acts=Array.isArray(p?.activities)?p.activities:[];
+ const valid=s=>typeof s==='string'&&!!s.trim()&&!/^(true|false|null|undefined|n\/a|\[object Object\]|[. …-]+)$/i.test(s.trim())&&!/\[(?:Specify |Based on textbook:|Bổ sung |Chưa đối chiếu|Hoạt động của học sinh có giám sát|Hỗ trợ học sinh cần trợ giúp)/i.test(s);
+ for(const [id,label] of Object.entries({objectives:'Yêu cầu cần đạt',competences:'Năng lực',qualities:'Phẩm chất',materials:'Đồ dùng dạy học'}))if(!valid(p?.[id]))issues.push({id,label});
+ if(acts.length!==5)issues.push({id:'',label:'Cần đủ 5 hoạt động'});
+ let sum=0;
+ acts.forEach((a,i)=>{
+  const n=Number(a?.minutes);sum+=n||0;
+  if(!Number.isInteger(n)||n<1)issues.push({id:i+'-minutes',label:'Hoạt động '+(i+1)+' · Số phút'});
+  for(const [k,title] of Object.entries({objective:'Mục tiêu',teacher:'Giáo viên',pupil:'Học sinh',evidence:'Minh chứng'}))if(!valid(a?.[k]))issues.push({id:i+'-'+k,label:'Hoạt động '+(i+1)+' · '+title});
+ });
+ if(sum!==Number(m?.minutes))issues.push({id:'0-minutes',label:'Thời lượng '+sum+'/'+m?.minutes+' phút'});
+ for(const [id,label] of Object.entries({digital:'Năng lực số',ai:'Tích hợp AI',differentiation:'Phân hóa'}))if(m?.[id]&&!valid(p?.[id]))tips.push({id,label});
+ return {issues,tips,complete:!issues.length,missing:issues.map(i=>i.label)};
+}
 function frame_(m){const vi=m.lang==='Vietnamese',b=m.lang==='Bilingual',t=(e,v)=>b?e+' / '+v:vi?v:e;
 return {objectives:m.notes||t('[Based on textbook: complete objectives]','[Bổ sung yêu cầu cần đạt theo SGK]'),competences:t('[Specify language and general competences]','[Bổ sung năng lực đặc thù và năng lực chung]'),qualities:t('[Specify qualities]','[Bổ sung phẩm chất]'),materials:t('Textbook and suitable teaching materials.','SGK và học liệu phù hợp.'),digital:m.digital?'Mức '+(m.grade<=3?'Cơ bản 1':'Cơ bản 2')+'; '+(m.indicator||'[Chưa đối chiếu chỉ báo cụ thể]'):'',ai:m.ai?'[Hoạt động của học sinh có giám sát, minh chứng; không nhập thông tin cá nhân]':'',differentiation:m.differentiation?'[Hỗ trợ học sinh cần trợ giúp; nhiệm vụ mở rộng]':'',reflection:'',review:'KHUNG THỦ CÔNG — cần giáo viên hoàn thiện và đối chiếu SGK.',activities:stagesFor_(m).map((name,i)=>({name,minutes:planDurations_(m)[i],objective:'',teacher:'',pupil:'',evidence:'',digital:''}))}}
 function cleanPlan_(p,m,strict){if(!p||typeof p!=='object'||!Array.isArray(p.activities)||p.activities.length!==5)throw Error('Kết quả phải có đủ 5 hoạt động.');
@@ -290,7 +307,11 @@ async function publishShared(ctx,ids){admin(ctx);assert(Array.isArray(ids)&&ids.
 
 function cleanSource(r){let u;try{u=new URL(r.url)}catch{throw err('Dán đường dẫn tệp hoặc thư mục Drive hợp lệ.')};assert(u.protocol==='https:'&&['drive.google.com','docs.google.com'].includes(u.hostname),'Chỉ chấp nhận tài liệu Google Drive/Docs.');const type=safeText(r.type,30),grade=String(r.grade||'');assert(['SGK','SGV','PPCT','PhanCong','TKB','KeHoachNam','NangLucSo','MauWord','HocLieu'].includes(type)&&['','1','2','3','4','5'].includes(grade),'Loại nguồn không hợp lệ.');let name=safeText(r.name||r.label,160);assert(name,'Thiếu tên nguồn.');return {id:crypto.randomUUID(),type,grade,subject:safeText(r.subject??(['SGK','SGV','PPCT','HocLieu'].includes(type)?'Tiếng Anh':''),80),name,label:name,url:u.href,mime:r.mime==='application/pdf'?'application/pdf':'text/plain',size:0,updated:now()}}
 async function registerSource(ctx,uid,r){const row=cleanSource(r);return mutateConfig(ctx,uid,c=>{const list=c.sources||[],match=x=>x.url===row.url&&x.type===row.type&&x.grade===row.grade&&sourceSubject_(x)===row.subject,old=list.find(match);c.sources=list.filter(x=>!match(x));c.sources.push({...row,id:old?.id||row.id});assert(c.sources.length<=500,'Quá nhiều nguồn.');})}
-async function savePlan(ctx,uid,d){const m=cleanMeta_(d.meta),p=cleanPlan_(d.plan,m,false);m.consent=m.groqConsent=m.cfConsent=false;let pid=await planId(m);const record={meta:m,plan:p,origin:safeText(d.origin,300),sourceName:safeText(d.sourceName,200),updated:now(),id:pid};await put(ctx,planPath(uid,pid),{json:JSON.stringify(record),name:planName_(m)+'.json',updated:record.updated});return {id:pid,name:planName_(m)+'.json'}}
+async function savePlan(ctx,uid,d){const m=cleanMeta_(d.meta),p=cleanPlan_(d.plan,m,false);m.consent=m.groqConsent=m.cfConsent=false;let pid=await planId(m);const {complete,missing}=lessonCheck(p,m);
+let origin=safeText(d.origin,300);
+if(complete&&origin.startsWith('Khung thủ công'))origin='Giáo viên tự soạn';
+if(complete&&p.review===frameNote)p.review='';
+const record={meta:m,plan:p,origin,sourceName:safeText(d.sourceName,200),updated:now(),id:pid};await put(ctx,planPath(uid,pid),{json:JSON.stringify(record),name:planName_(m)+'.json',updated:record.updated});return {id:pid,name:planName_(m)+'.json',origin,complete,missing}}
 async function loadPlan(ctx,uid,pid){let d=await fs(ctx,planPath(uid,pid));assert(d,'Chưa tìm thấy giáo án.',404);return JSON.parse(decode(d).json)}
 async function listPlans(ctx,uid){return (await list(ctx,plansPath(uid))).map(d=>{const p=decode(d);let m={};try{m=JSON.parse(p.json).meta||{}}catch{}return {id:d.name.split('/').pop(),name:p.name,updated:p.updated,mime:'application/json',size:enc.encode(p.json).length,subject:m.subject||'Tiếng Anh',year:m.year,grade:m.grade,week:m.week,period:m.period,unit:m.unit,lesson:m.lesson,topic:m.topic}}).sort((a,b)=>b.updated.localeCompare(a.updated))}
 const providers=env=>[...['groq','gemini'].map(p=>{const prefix=p.toUpperCase();return {id:p,model:env[prefix+'_MODEL']||'',keyConfigured:!!env[prefix+'_API_KEY'],confirmedFree:env[prefix+'_FREE_CONFIRMED']==='YES',lastTest:''}}),{id:'cloudflare',model:'@cf/openai/gpt-oss-120b',keyConfigured:typeof env.CF_AI_FREE?.run==='function',confirmedFree:typeof env.CF_AI_FREE?.run==='function',lastTest:''}]
@@ -348,7 +369,7 @@ async function savedForWeek(ctx,uid,q){
    const m=cleanMeta_({...x,year:q.year,minutes:35}),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));
    if(!d)return;
    const p=JSON.parse(decode(d).json);
-   map[x.key]={id:pid,origin:p.origin,topic:x.topic,complete:!!p.plan.objectives&&p.plan.activities?.length===5&&p.plan.activities.every(a=>a.objective&&a.teacher&&a.pupil&&a.evidence)&&!p.origin?.startsWith('Khung thủ công')};
+   const {complete,missing}=lessonCheck(p.plan,p.meta);map[x.key]={id:pid,origin:p.origin,topic:x.topic,complete,missing};
   }));
  }
  return map;
@@ -383,7 +404,7 @@ async function rpc(ctx,uid,method,args){
  case 'weekOverview':{const schedule=await week(ctx,uid,x,args[1],args[2]);return {schedule,saved:await savedForWeek(ctx,uid,schedule)}}
  case 'weeklyDraft':return draft(ctx,uid,x,args[1],args[2],args[3]);
  case 'weeklyExisting':return existing(ctx,uid,x,args[1],args[2]);
- case 'weeklyGenerate':{let m=await draft(ctx,uid,x,args[1],args[2],args[3]),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));if(d){let r=JSON.parse(decode(d).json);if(!r.origin.startsWith('Khung thủ công'))return {...r,reused:true}}
+ case 'weeklyGenerate':{let m=await draft(ctx,uid,x,args[1],args[2],args[3]),pid=await planId(m),d=await fs(ctx,planPath(uid,pid));if(d){let r=JSON.parse(decode(d).json);return {...r,reused:true}}
  let d2=await generate(ctx,uid,m),r=await savePlan(ctx,uid,d2);return {...d2,id:r.id}}
  case 'testProvider':{admin(ctx);let ok=false,message;try{let r=await ai(ctx,x,'Return only JSON: {"ok":true}');assert(parseJson_(r.text).ok===true,'AI phản hồi sai.',502);ok=true;message='Kết nối thật OK · '+r.model+' · '+now()}catch(e){message='Kiểm tra AI thất bại: '+(e.status?e.message:'Lỗi mạng/ phản hồi AI.')+' · '+now()}const saved=await recordAIHealth(ctx,x,message).catch(()=>false);return {ok,message:message+(saved?'':' · Chưa lưu được trạng thái kiểm tra.')}}
  case 'adminList':return adminAccounts(ctx);
@@ -405,7 +426,7 @@ export default {async fetch(request,env){
  let origin=request.headers.get('Origin'),allowed=env.FRONTEND_ORIGIN||'https://giao-an-ai-pro-free.pages.dev';
  if(origin&&origin!==allowed)return response({ok:false,error:'Origin không được phép.'},403,null);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':allowed,'access-control-allow-methods':'POST, GET, OPTIONS','access-control-allow-headers':'Content-Type','cache-control':'no-store','Vary':'Origin'}});
- if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.2.1-weekly',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
+ if(request.method==='GET')return response({ok:true,data:{service:'giao-an-ai-pro-worker',version:'0.2.2-review',firebaseConfigured:!!(env.FIREBASE_WEB_KEY&&env.ADMIN_UID),aiConfigured:providers(env).some(p=>p.confirmedFree&&p.keyConfigured&&p.model),status:'Chưa xác minh kết nối nếu chưa đăng nhập và kiểm tra AI.'}},200,origin);
  try{
  assert(request.method==='POST','Phương thức không hỗ trợ.',405);assert(Number(request.headers.get('Content-Length')||0)<1500000,'Yêu cầu quá lớn.',413);const raw=await request.text();assert(enc.encode(raw).length<1500000,'Yêu cầu quá lớn.',413);const {action,args}=JSON.parse(raw);assert(Array.isArray(args)&&args.length<=8,'Yêu cầu không hợp lệ.');
  let data;
